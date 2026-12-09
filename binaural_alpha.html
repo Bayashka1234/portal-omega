@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang='ru'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, viewport-fit=cover'>
+<title>Binaural Alpha Ω | Dream the Muse</title>
+<meta name='description' content='Binaural Alpha: бинауральный генератор и XY-осциллограф'>
+<meta name='theme-color' content='#050505'>
+<meta name='apple-mobile-web-app-title' content='Portal Ω'>
+<meta property='og:type' content='website'>
+<meta property='og:title' content='Binaural Alpha Ω | Dream the Muse'>
+<meta property='og:description' content='Binaural Alpha: бинауральный генератор и XY-осциллограф'>
+<meta property='og:image' content='https://dreamthemuse.ru/preview-v2.png'>
+<meta name='twitter:card' content='summary_large_image'>
+<meta name='twitter:image' content='https://dreamthemuse.ru/preview-v2.png'>
+<link rel='icon' href='favicon.svg' type='image/svg+xml'>
+<link rel='apple-touch-icon' sizes='180x180' href='apple-touch-icon.png'>
+<link rel='manifest' href='manifest.webmanifest'>
+<link rel='stylesheet' href='styles.css'>
+<style>
+  .visualizer-panel{background:rgba(5,5,8,.92);border:1px solid rgba(184,134,11,.35);border-radius:16px;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,.85)}
+  .status-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:15px;font-family:monospace;color:var(--cyan)}
+  .field{margin-bottom:18px;width:100%}
+  .field label{display:flex;justify-content:space-between;margin-bottom:6px;font-family:monospace}
+  input[type=range]{width:100%;height:44px;accent-color:var(--cyan);touch-action:pan-y}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+  .hint{margin-top:18px;font-size:.85rem;opacity:.75}
+  #xyCanvas{display:block;width:100%;max-width:420px;aspect-ratio:1/1;margin:0 auto 24px;background:#000;border-radius:12px}
+</style>
+</head>
+<body>
+<div class='container'>
+  <nav class='omega-nav'>
+    <a href='index.html' class='omega-logo'>Ω // PORTAL 387</a>
+    <div class='omega-links'>
+      <a href='index.html'>Core</a>
+      <a href='resonance_v2.html'>Harmonics</a>
+      <a href='binaural_alpha.html' class='active'>Alpha</a>
+      <a href='observatory.html'>Observatory</a>
+      <a href='chronicles.html'>Chronicles</a>
+    </div>
+  </nav>
+  <header class='header'>
+    <h1>BINAURAL ALPHA // 10 HZ</h1>
+    <p>Левый и правый канал с разной частотой</p>
+  </header>
+  <section class='visualizer-panel'>
+    <div class='status-row'>
+      <span id='beatDisplay'>BEAT 10.0 HZ</span>
+      <span id='channelDisplay'>L 200.0 / R 210.0</span>
+      <span id='status' style='color:var(--gold);'>STATUS: READY</span>
+    </div>
+    <canvas id='xyCanvas' aria-label='XY осциллограф левого и правого канала'></canvas>
+    <div class='controls'>
+      <div class='field'>
+        <label for='carrierSlider'><span>НЕСУЩАЯ (ЛЕВЫЙ КАНАЛ)</span><span id='carrierVal'>200 Hz</span></label>
+        <input type='range' id='carrierSlider' min='100' max='400' step='1' value='200'>
+      </div>
+      <div class='field'>
+        <label for='beatSlider'><span>РАЗНОСТЬ ЧАСТОТ (BEAT)</span><span id='beatVal'>10.0 Hz</span></label>
+        <input type='range' id='beatSlider' min='1' max='30' step='0.1' value='10'>
+      </div>
+      <div class='field'>
+        <label for='volSlider'><span>ГРОМКОСТЬ</span><span id='volVal'>15%</span></label>
+        <input type='range' id='volSlider' min='0' max='30' step='1' value='15'>
+      </div>
+      <div class='btn-row'>
+        <button id='start-btn' class='audio-toggle' type='button'>▶ ACTIVATE SIGNAL</button>
+        <button type='button' data-beat='2'>DELTA 2</button>
+        <button type='button' data-beat='6'>THETA 6</button>
+        <button type='button' data-beat='10'>ALPHA 10</button>
+        <button type='button' data-beat='20'>BETA 20</button>
+      </div>
+    </div>
+    <p class='hint'>Нужны стереонаушники: в динамике оба тона смешиваются, и эффект пропадает. Выключите «Моно-аудио» в настройках универсального доступа. Начинайте с тихой громкости.</p>
+  </section>
+</div>
+<script>
+if ('audioSession' in navigator) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+const $ = (id) => document.getElementById(id);
+const startBtn = $('start-btn'), statusEl = $('status');
+const carrierSlider = $('carrierSlider'), beatSlider = $('beatSlider'), volSlider = $('volSlider');
+let audioCtx = null, bus = null, master = null, anL = null, anR = null;
+let oscL = null, oscR = null, isPlaying = false;
+let carrier = 200, beat = 10, volume = 0.15;
+
+function initContext() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  bus = audioCtx.createGain();
+  bus.channelCount = 2; bus.channelCountMode = 'explicit'; bus.channelInterpretation = 'speakers';
+  master = audioCtx.createGain(); master.gain.value = 0;
+  bus.connect(master); master.connect(audioCtx.destination);
+  const splitter = audioCtx.createChannelSplitter(2);
+  anL = audioCtx.createAnalyser(); anR = audioCtx.createAnalyser();
+  anL.fftSize = anR.fftSize = 1024;
+  bus.connect(splitter); splitter.connect(anL, 0); splitter.connect(anR, 1);
+}
+
+async function toggleAudio() {
+  initContext();
+  if (audioCtx.state !== 'running') { try { await audioCtx.resume(); } catch (e) {} }
+  if (isPlaying) return stopAudio();
+  const t = audioCtx.currentTime;
+  const merger = audioCtx.createChannelMerger(2);
+  oscL = audioCtx.createOscillator(); oscR = audioCtx.createOscillator();
+  oscL.type = oscR.type = 'sine';
+  oscL.frequency.value = carrier; oscR.frequency.value = carrier + beat;
+  oscL.connect(merger, 0, 0); oscR.connect(merger, 0, 1);
+  merger.connect(bus);
+  master.gain.cancelScheduledValues(t);
+  master.gain.setValueAtTime(0, t);
+  master.gain.setTargetAtTime(volume, t, 0.1);
+  oscL.start(); oscR.start();
+  isPlaying = true;
+  startBtn.textContent = '■ STOP SIGNAL'; startBtn.classList.add('active');
+  statusEl.textContent = 'STATUS: ACTIVE';
+}
+
+function stopAudio() {
+  if (!isPlaying) return;
+  const l = oscL, r = oscR, t = audioCtx.currentTime;
+  isPlaying = false;
+  master.gain.cancelScheduledValues(t);
+  master.gain.setTargetAtTime(0, t, 0.08);
+  l.stop(t + 0.5); r.stop(t + 0.5);
+  l.onended = () => l.disconnect(); r.onended = () => r.disconnect();
+  startBtn.textContent = '▶ ACTIVATE SIGNAL'; startBtn.classList.remove('active');
+  statusEl.textContent = 'STATUS: READY';
+}
+
+function updateFreqs() {
+  $('beatDisplay').textContent = 'BEAT ' + beat.toFixed(1) + ' HZ';
+  $('channelDisplay').textContent = 'L ' + carrier.toFixed(1) + ' / R ' + (carrier + beat).toFixed(1);
+  $('carrierVal').textContent = carrier + ' Hz';
+  $('beatVal').textContent = beat.toFixed(1) + ' Hz';
+  document.querySelector('h1').textContent = 'BINAURAL ALPHA // ' + Math.round(beat) + ' HZ';
+  if (isPlaying && audioCtx) {
+    const t = audioCtx.currentTime;
+    oscL.frequency.setTargetAtTime(carrier, t, 0.05);
+    oscR.frequency.setTargetAtTime(carrier + beat, t, 0.05);
+  }
+}
+function setBeat(b) { beat = b; beatSlider.value = b; updateFreqs(); }
+
+startBtn.addEventListener('click', toggleAudio);
+carrierSlider.addEventListener('input', (e) => { carrier = parseFloat(e.target.value); updateFreqs(); });
+beatSlider.addEventListener('input', (e) => { beat = parseFloat(e.target.value); updateFreqs(); });
+volSlider.addEventListener('input', (e) => {
+  volume = parseFloat(e.target.value) / 100;
+  $('volVal').textContent = e.target.value + '%';
+  if (isPlaying) master.gain.setTargetAtTime(volume, audioCtx.currentTime, 0.05);
+});
+document.querySelectorAll('[data-beat]').forEach((b) => b.addEventListener('click', () => setBeat(parseFloat(b.dataset.beat))));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && audioCtx && isPlaying && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+});
+
+const canvas = $('xyCanvas'), ctx = canvas.getContext('2d');
+const bufL = new Float32Array(1024), bufR = new Float32Array(1024);
+function fit() {
+  const r = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) {
+    canvas.width = Math.round(w * r);
+    canvas.height = Math.round(h * r);
+  }
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  return [w, h];
+}
+function draw() {
+  const [w, h] = fit();
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = 'rgba(229,193,88,.25)'; ctx.lineWidth = 1; ctx.beginPath();
+  ctx.moveTo(w / 2, 0); ctx.lineTo(w / 2, h); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2);
+  ctx.stroke();
+  ctx.strokeStyle = '#00E5FF'; ctx.lineWidth = 2; ctx.beginPath();
+  const k = Math.min(w, h) * 0.45;
+  if (isPlaying && anL) {
+    anL.getFloatTimeDomainData(bufL); anR.getFloatTimeDomainData(bufR);
+    for (let i = 0; i < bufL.length; i++) {
+      const x = w / 2 + bufL[i] * k, y = h / 2 - bufR[i] * k;
+      i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+    }
+  } else { ctx.arc(w / 2, h / 2, k * 0.3, 0, Math.PI * 2); }
+  ctx.stroke();
+  requestAnimationFrame(draw);
+}
+updateFreqs();
+draw();
+</script>
+</body>
+</html>

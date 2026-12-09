@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang='ru'>
+<head>
+<meta charset='UTF-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1.0, viewport-fit=cover'>
+<title>Harmonics V2 Ω | Dream the Muse</title>
+<meta name='description' content='Harmonics V2: генератор синусоидального тона и осциллограф'>
+<meta name='theme-color' content='#050505'>
+<meta name='apple-mobile-web-app-title' content='Portal Ω'>
+<meta property='og:type' content='website'>
+<meta property='og:title' content='Harmonics V2 Ω | Dream the Muse'>
+<meta property='og:description' content='Harmonics V2: генератор синусоидального тона и осциллограф'>
+<meta property='og:image' content='https://dreamthemuse.ru/preview-v2.png'>
+<meta name='twitter:card' content='summary_large_image'>
+<meta name='twitter:image' content='https://dreamthemuse.ru/preview-v2.png'>
+<link rel='icon' href='favicon.svg' type='image/svg+xml'>
+<link rel='apple-touch-icon' sizes='180x180' href='apple-touch-icon.png'>
+<link rel='manifest' href='manifest.webmanifest'>
+<link rel='stylesheet' href='styles.css'>
+<style>
+  .visualizer-panel{background:rgba(5,5,8,.92);border:1px solid rgba(184,134,11,.35);border-radius:16px;padding:24px;box-shadow:0 20px 50px rgba(0,0,0,.85)}
+  .status-row{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:15px;font-family:monospace;color:var(--cyan)}
+  .field{margin-bottom:18px;width:100%}
+  .field label{display:flex;justify-content:space-between;margin-bottom:6px;font-family:monospace}
+  input[type=range]{width:100%;height:44px;accent-color:var(--cyan);touch-action:pan-y}
+  .btn-row{display:flex;gap:10px;flex-wrap:wrap;margin-top:6px}
+  .hint{margin-top:18px;font-size:.85rem;opacity:.75}
+  #waveCanvas{display:block;width:100%;height:240px;background:#000;border-radius:12px;margin-bottom:24px}
+</style>
+</head>
+<body>
+<div class='container'>
+  <nav class='omega-nav'>
+    <a href='index.html' class='omega-logo'>Ω // PORTAL 387</a>
+    <div class='omega-links'>
+      <a href='index.html'>Core</a>
+      <a href='resonance_v2.html' class='active'>Harmonics</a>
+      <a href='binaural_alpha.html'>Alpha</a>
+      <a href='observatory.html'>Observatory</a>
+      <a href='chronicles.html'>Chronicles</a>
+    </div>
+  </nav>
+  <header class='header'>
+    <h1>HARMONICS V2 // MASTER</h1>
+    <p>387 → 1052 → ∞</p>
+  </header>
+  <section class='visualizer-panel'>
+    <div class='status-row'>
+      <span id='freqDisplay'>432.0 HZ</span>
+      <span id='status' style='color:var(--gold);'>STATUS: READY</span>
+    </div>
+    <canvas id='waveCanvas' aria-label='Осциллограф'></canvas>
+    <div class='controls'>
+      <div class='field'>
+        <label for='freqSlider'><span>ЧАСТОТА</span><span id='freqVal'>432.0 Hz</span></label>
+        <input type='range' id='freqSlider' min='20' max='1000' step='0.1' value='432'>
+      </div>
+      <div class='btn-row'>
+        <button id='start-btn' class='audio-toggle' type='button'>▶ ACTIVATE SIGNAL</button>
+        <button type='button' data-f='105.2'>105.2 Hz</button>
+        <button type='button' data-f='432'>432 Hz</button>
+      </div>
+    </div>
+    <p class='hint'>Низкие частоты (около 100 Гц и ниже) динамик телефона воспроизводит слабо, лучше проверять в наушниках. Начинайте с тихой громкости.</p>
+  </section>
+</div>
+<script>
+if ('audioSession' in navigator) { try { navigator.audioSession.type = 'playback'; } catch (e) {} }
+const $ = (id) => document.getElementById(id);
+const startBtn = $('start-btn'), statusEl = $('status');
+let audioCtx = null, oscillator = null, gainNode = null;
+let isPlaying = false, currentFreq = 432;
+
+async function toggleAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state !== 'running') { try { await audioCtx.resume(); } catch (e) {} }
+  if (isPlaying) return stopAudio();
+  const t = audioCtx.currentTime;
+  oscillator = audioCtx.createOscillator();
+  gainNode = audioCtx.createGain();
+  oscillator.type = 'sine';
+  oscillator.frequency.value = currentFreq;
+  gainNode.gain.setValueAtTime(0, t);
+  gainNode.gain.setTargetAtTime(0.1, t, 0.08);
+  oscillator.connect(gainNode);
+  gainNode.connect(audioCtx.destination);
+  oscillator.start();
+  isPlaying = true;
+  startBtn.textContent = '■ STOP SIGNAL';
+  startBtn.classList.add('active');
+  statusEl.textContent = 'STATUS: ACTIVE';
+}
+
+function stopAudio() {
+  if (!isPlaying) return;
+  const osc = oscillator, g = gainNode, t = audioCtx.currentTime;
+  isPlaying = false;
+  g.gain.cancelScheduledValues(t);
+  g.gain.setTargetAtTime(0, t, 0.06);
+  osc.stop(t + 0.4);
+  osc.onended = () => { osc.disconnect(); g.disconnect(); };
+  startBtn.textContent = '▶ ACTIVATE SIGNAL';
+  startBtn.classList.remove('active');
+  statusEl.textContent = 'STATUS: READY';
+}
+
+function setFreq(f) {
+  currentFreq = f;
+  $('freqSlider').value = f;
+  $('freqDisplay').textContent = f.toFixed(1) + ' HZ';
+  $('freqVal').textContent = f.toFixed(1) + ' Hz';
+  if (isPlaying && audioCtx) oscillator.frequency.setTargetAtTime(f, audioCtx.currentTime, 0.05);
+}
+
+startBtn.addEventListener('click', toggleAudio);
+$('freqSlider').addEventListener('input', (e) => setFreq(parseFloat(e.target.value)));
+document.querySelectorAll('[data-f]').forEach((b) => b.addEventListener('click', () => setFreq(parseFloat(b.dataset.f))));
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && audioCtx && isPlaying && audioCtx.state !== 'running') audioCtx.resume().catch(() => {});
+});
+
+const canvas = $('waveCanvas'), ctx = canvas.getContext('2d');
+let phase = 0;
+function fit() {
+  const r = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  if (canvas.width !== Math.round(w * r) || canvas.height !== Math.round(h * r)) {
+    canvas.width = Math.round(w * r);
+    canvas.height = Math.round(h * r);
+  }
+  ctx.setTransform(r, 0, 0, r, 0, 0);
+  return [w, h];
+}
+function draw() {
+  const [w, h] = fit();
+  ctx.clearRect(0, 0, w, h);
+  ctx.strokeStyle = '#00E5FF'; ctx.lineWidth = 2; ctx.beginPath();
+  for (let x = 0; x < w; x++) {
+    const y = h / 2 + Math.sin(x * 0.02 * (currentFreq / 100) + phase) * 40;
+    x === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+  }
+  ctx.stroke();
+  phase += isPlaying ? 0.1 : 0.02;
+  requestAnimationFrame(draw);
+}
+setFreq(currentFreq);
+draw();
+</script>
+</body>
+</html>
